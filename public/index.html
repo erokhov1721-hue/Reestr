@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Аналитика ВИС — Реестр претензий</title>
+
+    <!-- Bootstrap 5 -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+
+    <style>
+        :root {
+            --bg: #f0f2f7;
+            --card-radius: 14px;
+            --card-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+        }
+
+        body {
+            background: var(--bg);
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            font-size: 0.9rem;
+        }
+
+        /* ── Навигация ─────────────────────────────── */
+        .app-header {
+            background: linear-gradient(135deg, #1a3f6f 0%, #2d6a9f 100%);
+            padding: 14px 24px;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+        }
+        .app-header h1 {
+            font-size: 1.1rem;
+            font-weight: 600;
+            margin: 0;
+            letter-spacing: 0.01em;
+        }
+        .app-header .subtitle {
+            font-size: 0.75rem;
+            opacity: 0.65;
+        }
+
+        /* ── Карточки ──────────────────────────────── */
+        .card {
+            border: none;
+            border-radius: var(--card-radius);
+            box-shadow: var(--card-shadow);
+        }
+        .card-header {
+            background: #fff;
+            border-bottom: 1px solid #eee;
+            border-radius: var(--card-radius) var(--card-radius) 0 0 !important;
+            font-weight: 600;
+            font-size: 0.85rem;
+            padding: 12px 16px;
+        }
+
+        /* ── KPI-карточки ──────────────────────────── */
+        .kpi-card .card-body {
+            padding: 16px 20px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+        .kpi-icon {
+            flex-shrink: 0;
+            width: 52px;
+            height: 52px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+        }
+        .kpi-value {
+            font-size: 1.55rem;
+            font-weight: 700;
+            line-height: 1.1;
+            word-break: break-all;
+        }
+        .kpi-label {
+            font-size: 0.72rem;
+            color: #6c757d;
+            margin-top: 2px;
+        }
+
+        /* ── Фильтр ────────────────────────────────── */
+        .filter-card .card-body {
+            padding: 14px 20px;
+        }
+        .filter-card label {
+            font-size: 0.75rem;
+            color: #6c757d;
+            margin-bottom: 3px;
+        }
+
+        /* ── Графики ───────────────────────────────── */
+        .chart-wrap {
+            position: relative;
+        }
+
+        /* ── Таблица рейтинга ──────────────────────── */
+        .rank-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: #fff;
+        }
+        .rank-1 { background: #f9ca24; color: #333 !important; }
+        .rank-2 { background: #b2bec3; }
+        .rank-3 { background: #cd7f32; }
+        .rank-n { background: #adb5bd; }
+
+        /* ── Ошибка / состояния ────────────────────── */
+        #error-banner          { display: none; }
+        #loading-overlay       { display: none; position: fixed; inset: 0;
+                                 background: rgba(255,255,255,0.55);
+                                 z-index: 9999;
+                                 align-items: center; justify-content: center; }
+        #loading-overlay.show  { display: flex; }
+
+        /* ── Утилиты ───────────────────────────────── */
+        .section-spacer { margin-bottom: 20px; }
+        .text-rub::after { content: ' ₽'; }
+    </style>
+</head>
+<body>
+
+<!-- ── Шапка ─────────────────────────────────────────────────────────────── -->
+<header class="app-header mb-4">
+    <div>
+        <h1><i class="bi bi-bar-chart-steps me-2"></i>Аналитика ВИС — Реестр претензий</h1>
+    </div>
+    <div class="text-end">
+        <div class="subtitle" id="last-updated"></div>
+    </div>
+</header>
+
+<!-- ── Глобальный лоадер ─────────────────────────────────────────────────── -->
+<div id="loading-overlay">
+    <div class="text-center">
+        <div class="spinner-border text-primary mb-2" role="status"></div>
+        <div class="text-muted small">Загрузка данных...</div>
+    </div>
+</div>
+
+<div class="container-fluid px-4">
+
+    <!-- ── Ошибка ──────────────────────────────────────────────────────────── -->
+    <div id="error-banner" class="alert alert-danger d-flex align-items-start gap-2 mb-3" role="alert">
+        <i class="bi bi-exclamation-triangle-fill mt-1 flex-shrink-0"></i>
+        <div>
+            <strong>Ошибка загрузки данных</strong><br>
+            <span id="error-text" style="white-space:pre-wrap"></span>
+        </div>
+        <button type="button" class="btn-close ms-auto" onclick="hideError()"></button>
+    </div>
+
+    <!-- ── Фильтр по периоду ───────────────────────────────────────────────── -->
+    <div class="card filter-card section-spacer">
+        <div class="card-body">
+            <form id="filter-form" class="row g-3 align-items-end">
+                <div class="col-auto">
+                    <label for="date-from">Дата запроса с:</label>
+                    <input type="date" id="date-from" class="form-control form-control-sm" style="min-width:155px">
+                </div>
+                <div class="col-auto">
+                    <label for="date-to">По:</label>
+                    <input type="date" id="date-to" class="form-control form-control-sm" style="min-width:155px">
+                </div>
+                <div class="col-auto">
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <i class="bi bi-funnel-fill me-1"></i>Применить
+                    </button>
+                </div>
+                <div class="col-auto">
+                    <button type="button" id="btn-reset" class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-x-circle me-1"></i>Сбросить
+                    </button>
+                </div>
+                <div class="col-auto ms-auto d-flex align-items-end">
+                    <span class="text-muted" style="font-size:0.8rem" id="records-info"></span>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ── KPI-карточки ────────────────────────────────────────────────────── -->
+    <div class="row g-3 section-spacer">
+
+        <div class="col-6 col-md-3">
+            <div class="card kpi-card h-100">
+                <div class="card-body">
+                    <div class="kpi-icon" style="background:#e8f1fb">
+                        <i class="bi bi-collection-fill" style="color:#2d6a9f"></i>
+                    </div>
+                    <div>
+                        <div class="kpi-value text-primary" id="kpi-total">—</div>
+                        <div class="kpi-label">Всего запросов</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-md-3">
+            <div class="card kpi-card h-100">
+                <div class="card-body">
+                    <div class="kpi-icon" style="background:#e6f4ea">
+                        <i class="bi bi-check-circle-fill" style="color:#198754"></i>
+                    </div>
+                    <div>
+                        <div class="kpi-value text-success" id="kpi-completed">—</div>
+                        <div class="kpi-label">Завершено</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-md-3">
+            <div class="card kpi-card h-100">
+                <div class="card-body">
+                    <div class="kpi-icon" style="background:#fff3e0">
+                        <i class="bi bi-arrow-down-circle-fill" style="color:#e67e22"></i>
+                    </div>
+                    <div>
+                        <div class="kpi-value" style="color:#e67e22" id="kpi-initial">—</div>
+                        <div class="kpi-label">Сумма поступлений</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-md-3">
+            <div class="card kpi-card h-100">
+                <div class="card-body">
+                    <div class="kpi-icon" style="background:#fde8e8">
+                        <i class="bi bi-check2-all" style="color:#c0392b; font-size:1.7rem"></i>
+                    </div>
+                    <div>
+                        <div class="kpi-value" style="color:#c0392b" id="kpi-agreed">—</div>
+                        <div class="kpi-label">Сумма согласования</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ── Ряд 1: Запросы по объектам + Типы запросов ──────────────────────── -->
+    <div class="row g-3 section-spacer">
+
+        <div class="col-lg-8">
+            <div class="card h-100">
+                <div class="card-header">
+                    <i class="bi bi-building me-2 text-primary"></i>
+                    Количество запросов по объектам
+                    <span class="text-muted fw-normal">(Топ-15)</span>
+                </div>
+                <div class="card-body">
+                    <div class="chart-wrap" style="height:320px">
+                        <canvas id="chart-objects"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card h-100">
+                <div class="card-header">
+                    <i class="bi bi-pie-chart-fill me-2 text-warning"></i>
+                    Типы запросов
+                </div>
+                <div class="card-body">
+                    <div class="chart-wrap" style="height:320px">
+                        <canvas id="chart-types"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ── Ряд 2: Удорожание + Статусы ────────────────────────────────────── -->
+    <div class="row g-3 section-spacer">
+
+        <div class="col-lg-8">
+            <div class="card h-100">
+                <div class="card-header">
+                    <i class="bi bi-graph-up-arrow me-2 text-danger"></i>
+                    Топ объектов по удорожанию
+                    <span class="text-muted fw-normal">(сумма согласования, Топ-10)</span>
+                </div>
+                <div class="card-body">
+                    <div class="chart-wrap" style="height:360px">
+                        <canvas id="chart-price-increase"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card h-100">
+                <div class="card-header">
+                    <i class="bi bi-clipboard-data me-2 text-success"></i>
+                    Статусы запросов
+                </div>
+                <div class="card-body">
+                    <div class="chart-wrap" style="height:360px">
+                        <canvas id="chart-statuses"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ── Таблица: Рейтинг удорожания ────────────────────────────────────── -->
+    <div class="row g-3 mb-5">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <i class="bi bi-list-ol me-2 text-danger"></i>
+                    Рейтинг объектов по удорожанию — детальная таблица
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover table-sm mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="ps-3" style="width:70px">Место</th>
+                                    <th>Объект</th>
+                                    <th class="text-end pe-3">Сумма согласования, ₽</th>
+                                    <th class="text-end pe-3"style="width:90px">Доля, %</th>
+                                </tr>
+                            </thead>
+                            <tbody id="table-price-body">
+                                <tr><td colspan="4" class="text-center text-muted py-4">Загрузка...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div><!-- /container -->
+
+<script src="script.js"></script>
+</body>
+</html>
